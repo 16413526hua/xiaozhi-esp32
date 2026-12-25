@@ -174,7 +174,7 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
     cfg.gpio_if = gpio_if_;
     cfg.codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH;
     cfg.pa_pin = pa_pin;
-    cfg.use_mclk = use_mclk;
+    cfg.use_mclk = false;
     cfg.hw_gain.pa_voltage = 5.0;
     cfg.hw_gain.codec_dac_voltage = 3.3;
     cfg.pa_reverted = pa_inverted;
@@ -215,6 +215,7 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_open(dev_, &fs));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_in_gain(dev_, input_gain_));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, output_volume_));
+            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, 100));
             int rv = 0;
             for (uint8_t r : {0x00, 0x01, 0x09, 0x0D, 0x0E, 0x12, 0x14, 0x31, 0x32, 0x37}) {
                 rv = 0;
