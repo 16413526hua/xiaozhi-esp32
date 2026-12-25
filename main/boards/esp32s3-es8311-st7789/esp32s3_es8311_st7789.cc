@@ -13,7 +13,6 @@
 
 #define TAG "Es8311Board"
 
-// 无屏版本：ES8311 音频 + BOOT 键 + 板载 LED
 class Esp32S3Es8311St7789Board : public WifiBoard {
 private:
     i2c_master_bus_handle_t codec_i2c_bus_ = nullptr;
@@ -32,45 +31,34 @@ private:
         ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &codec_i2c_bus_));
     }
 
-    void ScanI2cBus() {
-        ESP_LOGI(TAG, "I2C scan start (SDA=%d SCL=%d)",
-                 AUDIO_CODEC_I2C_SDA_PIN, AUDIO_CODEC_I2C_SCL_PIN);
-        int found = 0;
-        for (uint8_t addr = 0x08; addr < 0x78; ++addr) {
-            if (i2c_master_probe(codec_i2c_bus_, addr, 200) == ESP_OK) {
-                ESP_LOGI(TAG, "I2C device found at 0x%02X", addr);
-                found++;
-            }
-        }
-        ESP_LOGI(TAG, "I2C scan done, %d device(s) found", found);
-    }
-
-    // 直接对 codec 地址做寄存器写+读，并在三种速率下各试一次
-    void ProbeWriteAtSpeed(int hz) {
+    void ProbeOne(uint8_t addr, int hz) {
         i2c_device_config_t cfg = {};
         cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        cfg.device_address = AUDIO_CODEC_ES8311_ADDR;
+        cfg.device_address = addr;
         cfg.scl_speed_hz = hz;
         i2c_master_dev_handle_t dev = nullptr;
         esp_err_t e = i2c_master_bus_add_device(codec_i2c_bus_, &cfg, &dev);
+        ESP_LOGI(TAG, "add 0x%02X @%dHz -> %s", addr, hz, esp_err_to_name(e));
         if (e != ESP_OK) {
-            ESP_LOGE(TAG, "add dev @%dHz failed: %s", hz, esp_err_to_name(e));
             return;
         }
         uint8_t w[2] = {0x00, 0x00};
         e = i2c_master_transmit(dev, w, 2, 200);
-        ESP_LOGI(TAG, "write reg0x00 @%dHz -> %s", hz, esp_err_to_name(e));
+        ESP_LOGI(TAG, "  write @%dHz -> %s", hz, esp_err_to_name(e));
         uint8_t r = 0x01;
         uint8_t v = 0;
         esp_err_t e2 = i2c_master_transmit_receive(dev, &r, 1, &v, 1, 200);
-        ESP_LOGI(TAG, "read reg0x01 @%dHz -> %s val=0x%02X", hz, esp_err_to_name(e2), v);
+        ESP_LOGI(TAG, "  read  @%dHz -> %s val=0x%02X", hz, esp_err_to_name(e2), v);
         i2c_master_bus_rm_device(dev);
     }
 
-    void ProbeWriteTest() {
-        ProbeWriteAtSpeed(100000);
-        ProbeWriteAtSpeed(50000);
-        ProbeWriteAtSpeed(20000);
+    void ProbeMatrix() {
+        ESP_LOGI(TAG, "== probe matrix start ==");
+        ProbeOne(0x18, 100000);
+        ProbeOne(0x18, 0);
+        ProbeOne(0x18, 400000);
+        ProbeOne(0x18, 20000);
+        ESP_LOGI(TAG, "== probe matrix end ==");
     }
 
     void InitializeButtons() {
@@ -92,8 +80,7 @@ public:
     Esp32S3Es8311St7789Board() :
         boot_button_(BOOT_BUTTON_GPIO) {
         InitializeAudioI2c();
-        ScanI2cBus();
-        ProbeWriteTest();
+        ProbeMatrix();
         InitializeButtons();
         InitializeTools();
     }
