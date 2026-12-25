@@ -9,25 +9,27 @@
 #include "led/single_led.h"
 
 #include <esp_log.h>
-#include <driver/i2c.h>
+#include <driver/i2c_master.h>
 
 #define TAG "Es8311Board"
 
 class Esp32S3Es8311St7789Board : public WifiBoard {
 private:
     Button boot_button_;
+    i2c_master_bus_handle_t codec_i2c_bus_ = nullptr;
 
     void InitializeAudioI2c() {
-        i2c_config_t conf = {};
-        conf.mode = I2C_MODE_MASTER;
-        conf.sda_io_num = AUDIO_CODEC_I2C_SDA_PIN;
-        conf.scl_io_num = AUDIO_CODEC_I2C_SCL_PIN;
-        conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
-        conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
-        conf.master.clk_speed = 100000;
-        ESP_ERROR_CHECK(i2c_param_config(I2C_NUM_0, &conf));
-        ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0));
-        ESP_LOGI(TAG, "Legacy I2C driver installed on port 0 (100kHz)");
+        i2c_master_bus_config_t bus_cfg = {};
+        bus_cfg.i2c_port = I2C_NUM_0;
+        bus_cfg.sda_io_num = AUDIO_CODEC_I2C_SDA_PIN;
+        bus_cfg.scl_io_num = AUDIO_CODEC_I2C_SCL_PIN;
+        bus_cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+        bus_cfg.glitch_ignore_cnt = 7;
+        bus_cfg.flags.enable_internal_pullup = true;
+        ESP_ERROR_CHECK(i2c_new_master_bus(&bus_cfg, &codec_i2c_bus_));
+        esp_err_t probe = i2c_master_probe(codec_i2c_bus_, AUDIO_CODEC_ES8311_ADDR >> 1, 200);
+        ESP_LOGI(TAG, "probe 7bit 0x%02X -> %s (raw cfg addr 0x%02X)",
+                 AUDIO_CODEC_ES8311_ADDR >> 1, esp_err_to_name(probe), AUDIO_CODEC_ES8311_ADDR);
     }
 
     void InitializeButtons() {
@@ -59,9 +61,9 @@ public:
     }
 
     virtual AudioCodec* GetAudioCodec() override {
-        // 旧驱动路径：bus_handle 传 nullptr，esp_codec_dev 走 driver/i2c.h 分支
+        // 新 I2C API 路径：由本板创建 master bus，codec 内部会 >>1 后 add 0x18
         static Es8311AudioCodec audio_codec(
-            nullptr,
+            codec_i2c_bus_,
             I2C_NUM_0,
             AUDIO_INPUT_SAMPLE_RATE,
             AUDIO_OUTPUT_SAMPLE_RATE,
