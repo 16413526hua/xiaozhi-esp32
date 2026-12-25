@@ -4,9 +4,7 @@
     "builds": [
         {
             "name": "esp32s3-es8311-st7789",
-            "sdkconfig_append": [
-                "CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE=y"
-            ]
+            "sdkconfig_append": []
         }
     ]
 }
