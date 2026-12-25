@@ -24,10 +24,9 @@
 #define AUDIO_CODEC_I2C_SCL_PIN GPIO_NUM_9
 
 // —— NS4150B 功放使能（SHDN，高电平工作）——
-// 注意：esp_codec_dev 内部会把 addr 左移一位当 7 位地址用，
-// 实测芯片 7 位地址是 0x18，所以这里必须填 0x0C。
+// 扫描实测：芯片在 7 位地址 0x18，用 7 位原值即可。
 #define AUDIO_CODEC_PA_PIN      GPIO_NUM_NC
-#define AUDIO_CODEC_ES8311_ADDR 0x0C
+#define AUDIO_CODEC_ES8311_ADDR 0x18
 
 // —— 板载 ——
 #define BUILTIN_LED_GPIO        GPIO_NUM_48
