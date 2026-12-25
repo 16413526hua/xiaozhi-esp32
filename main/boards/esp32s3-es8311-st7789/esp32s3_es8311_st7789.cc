@@ -15,6 +15,7 @@
 #include <freertos/task.h>
 #include <mutex>
 #include <cstring>
+#include <math.h>
 
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
@@ -214,6 +215,22 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_open(dev_, &fs));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_in_gain(dev_, input_gain_));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, output_volume_));
+            int rv = 0;
+            for (uint8_t r : {0x00, 0x01, 0x09, 0x0D, 0x0E, 0x12, 0x14, 0x31, 0x32, 0x37}) {
+                rv = 0;
+                int e = ctrl_.base.read_reg(&ctrl_.base, r, 1, &rv, 1);
+                ESP_LOGI(TAG, "dump reg 0x%02X = 0x%02X (e=%d)", r, rv, e);
+            }
+            ESP_LOGI(TAG, "vol setting = %d", output_volume_);
+            static int16_t tone[256];
+            for (int i = 0; i < 256; i++) {
+                tone[i] = (int16_t)(6000 * sinf(2.0f * 3.14159265f * 1000.0f * i / (float)output_sample_rate_));
+            }
+            ESP_LOGI(TAG, "sine test start");
+            for (int k = 0; k < 400; k++) {
+                esp_codec_dev_write(dev_, tone, 256 * sizeof(int16_t));
+            }
+            ESP_LOGI(TAG, "sine test end");
             ESP_LOGI(TAG, "dev created after i2s enable");
         }
     }
