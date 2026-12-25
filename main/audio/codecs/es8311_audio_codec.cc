@@ -35,6 +35,7 @@ Es8311AudioCodec::Es8311AudioCodec(void* i2c_master_handle, i2c_port_t i2c_port,
         .port = i2c_port,
         .addr = es8311_addr,
         .bus_handle = i2c_master_handle,
+        .clock_speed_hz = 100000,  // 必须显式给：填 0 会让 i2c_master_bus_add_device 报 invalid scl frequency
     };
     ctrl_if_ = audio_codec_new_i2c_ctrl(&i2c_cfg);
     assert(ctrl_if_ != NULL);
@@ -66,8 +67,14 @@ void Es8311AudioCodec::ResetCodec() {
     // recommended by the initialization guide. Normal codec initialization
     // releases the reset and starts the state machine.
     uint8_t reset_value = 0x1F;
-    ESP_ERROR_CHECK(static_cast<esp_err_t>(
-        ctrl_if_->write_reg(ctrl_if_, 0x00, 1, &reset_value, 1)));
+    esp_err_t err = static_cast<esp_err_t>(
+        ctrl_if_->write_reg(ctrl_if_, 0x00, 1, &reset_value, 1));
+    if (err != ESP_OK) {
+        // 不用 ESP_ERROR_CHECK：I2C 一旦失败会 abort 并无限重启，
+        // 降级成错误日志，让后续初始化继续跑出可诊断信息。
+        ESP_LOGE(TAG, "ES8311 reset write failed: %s", esp_err_to_name(err));
+        return;
+    }
     vTaskDelay(pdMS_TO_TICKS(5));
     ESP_LOGI(TAG, "ES8311 software reset complete");
 }
