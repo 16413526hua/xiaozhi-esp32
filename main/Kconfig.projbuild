@@ -208,7 +208,10 @@ choice BOARD_TYPE
     config BOARD_TYPE_ELECTRON_BOT
         bool "ElectronBot"
         depends on IDF_TARGET_ESP32S3
-    config BOARD_TYPE_ESP32S3_ES8311_ST7789
+        config BOARD_TYPE_ESP32S3_MAX98357_INMP441
+        bool "ESP32-S3 + MAX98357A + INMP441 (headless)"
+        depends on IDF_TARGET_ESP32S3
+config BOARD_TYPE_ESP32S3_ES8311_ST7789
         bool "ESP32-S3 + ES8311 + ST7789 240x320 (DIY 16MB)"
         depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_ESP32_P4_FUNCTION_EV_BOARD
