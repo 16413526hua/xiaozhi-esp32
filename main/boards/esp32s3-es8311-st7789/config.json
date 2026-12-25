@@ -4,7 +4,10 @@
     "builds": [
         {
             "name": "esp32s3-es8311-st7789",
-            "sdkconfig_append": []
+            "sdkconfig_append": [
+                "# 走旧 I2C 驱动（driver/i2c.h），与 esp_codec_dev 的 backward-compatible 分支对齐\n",
+                "CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE=y\n"
+            ]
         }
     ]
 }
