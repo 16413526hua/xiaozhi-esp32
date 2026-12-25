@@ -198,7 +198,7 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
             ESP_LOGI(TAG, "enable before i2s -> %d", r1);
         }
         EnableChannels();
-        uint8_t probe = 0xFA;
+        uint8_t probe = 0x01;
         ESP_LOGI(TAG, "post-i2s write 0x0D -> %d", ctrl_.base.write_reg(&ctrl_.base, 0x0D, 1, &probe, 1));
         esp_codec_dev_cfg_t dev_cfg = {};
         dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN_OUT;
