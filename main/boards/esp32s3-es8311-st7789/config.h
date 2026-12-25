@@ -23,10 +23,13 @@
 #define AUDIO_CODEC_I2C_SDA_PIN GPIO_NUM_8
 #define AUDIO_CODEC_I2C_SCL_PIN GPIO_NUM_9
 
+// —— 地址必须是 8 位写法 0x30（7 位是 0x18）——
+// esp_codec_dev 内部会右移 1 位再用，填 0x18 会被当成 0x0C 访问而 NACK。
+#define AUDIO_CODEC_ES8311_ADDR 0x30
+
 // —— NS4150B 功放使能（SHDN，高电平工作）——
-// 扫描实测：芯片在 7 位地址 0x18，用 7 位原值即可。
+// 本模块排针上没有 EN/PA 脚，喇叭直连模块的 SPK 座。
 #define AUDIO_CODEC_PA_PIN      GPIO_NUM_NC
-#define AUDIO_CODEC_ES8311_ADDR 0x18
 
 // —— 板载 ——
 #define BUILTIN_LED_GPIO        GPIO_NUM_48
