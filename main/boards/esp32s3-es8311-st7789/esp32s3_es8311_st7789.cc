@@ -9,56 +9,25 @@
 #include "led/single_led.h"
 
 #include <esp_log.h>
-#include <driver/i2c_master.h>
+#include <driver/i2c.h>
 
 #define TAG "Es8311Board"
 
 class Esp32S3Es8311St7789Board : public WifiBoard {
 private:
-    i2c_master_bus_handle_t codec_i2c_bus_ = nullptr;
     Button boot_button_;
 
     void InitializeAudioI2c() {
-        i2c_master_bus_config_t bus_config = {};
-        bus_config.i2c_port = I2C_NUM_0;
-        bus_config.sda_io_num = AUDIO_CODEC_I2C_SDA_PIN;
-        bus_config.scl_io_num = AUDIO_CODEC_I2C_SCL_PIN;
-        bus_config.clk_source = I2C_CLK_SRC_DEFAULT;
-        bus_config.glitch_ignore_cnt = 7;
-        bus_config.intr_priority = 0;
-        bus_config.trans_queue_depth = 0;
-        bus_config.flags.enable_internal_pullup = 1;
-        ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &codec_i2c_bus_));
-    }
-
-    void ProbeOne(uint8_t addr, int hz) {
-        i2c_device_config_t cfg = {};
-        cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        cfg.device_address = addr;
-        cfg.scl_speed_hz = hz;
-        i2c_master_dev_handle_t dev = nullptr;
-        esp_err_t e = i2c_master_bus_add_device(codec_i2c_bus_, &cfg, &dev);
-        ESP_LOGI(TAG, "add 0x%02X @%dHz -> %s", addr, hz, esp_err_to_name(e));
-        if (e != ESP_OK) {
-            return;
-        }
-        uint8_t w[2] = {0x00, 0x00};
-        e = i2c_master_transmit(dev, w, 2, 200);
-        ESP_LOGI(TAG, "  write @%dHz -> %s", hz, esp_err_to_name(e));
-        uint8_t r = 0x01;
-        uint8_t v = 0;
-        esp_err_t e2 = i2c_master_transmit_receive(dev, &r, 1, &v, 1, 200);
-        ESP_LOGI(TAG, "  read  @%dHz -> %s val=0x%02X", hz, esp_err_to_name(e2), v);
-        i2c_master_bus_rm_device(dev);
-    }
-
-    void ProbeMatrix() {
-        ESP_LOGI(TAG, "== probe matrix start ==");
-        ProbeOne(0x18, 100000);
-        ProbeOne(0x18, 0);
-        ProbeOne(0x18, 400000);
-        ProbeOne(0x18, 20000);
-        ESP_LOGI(TAG, "== probe matrix end ==");
+        i2c_config_t conf = {};
+        conf.mode = I2C_MODE_MASTER;
+        conf.sda_io_num = AUDIO_CODEC_I2C_SDA_PIN;
+        conf.scl_io_num = AUDIO_CODEC_I2C_SCL_PIN;
+        conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
+        conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+        conf.master.clk_speed = 100000;
+        ESP_ERROR_CHECK(i2c_param_config(I2C_NUM_0, &conf));
+        ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0));
+        ESP_LOGI(TAG, "Legacy I2C driver installed on port 0 (100kHz)");
     }
 
     void InitializeButtons() {
@@ -80,7 +49,6 @@ public:
     Esp32S3Es8311St7789Board() :
         boot_button_(BOOT_BUTTON_GPIO) {
         InitializeAudioI2c();
-        ProbeMatrix();
         InitializeButtons();
         InitializeTools();
     }
@@ -91,8 +59,9 @@ public:
     }
 
     virtual AudioCodec* GetAudioCodec() override {
+        // 旧驱动路径：bus_handle 传 nullptr，esp_codec_dev 走 driver/i2c.h 分支
         static Es8311AudioCodec audio_codec(
-            codec_i2c_bus_,
+            nullptr,
             I2C_NUM_0,
             AUDIO_INPUT_SAMPLE_RATE,
             AUDIO_OUTPUT_SAMPLE_RATE,
