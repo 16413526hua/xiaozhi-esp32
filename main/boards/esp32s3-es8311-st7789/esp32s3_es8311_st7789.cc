@@ -13,8 +13,7 @@
 
 #define TAG "Es8311Board"
 
-// 无屏版本：只用 ES8311 音频 + BOOT 键 + 板载 LED
-// Display 走 Board 基类返回的 NoDisplay，Backlight 走基类返回 nullptr
+// 无屏版本：ES8311 音频 + BOOT 键 + 板载 LED
 class Esp32S3Es8311St7789Board : public WifiBoard {
 private:
     i2c_master_bus_handle_t codec_i2c_bus_ = nullptr;
@@ -33,7 +32,6 @@ private:
         ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &codec_i2c_bus_));
     }
 
-    // 诊断用：扫描整条 I2C 总线，确认 ES8311(0x30) 到底在不在
     void ScanI2cBus() {
         ESP_LOGI(TAG, "I2C scan start (SDA=%d SCL=%d)",
                  AUDIO_CODEC_I2C_SDA_PIN, AUDIO_CODEC_I2C_SCL_PIN);
@@ -45,6 +43,34 @@ private:
             }
         }
         ESP_LOGI(TAG, "I2C scan done, %d device(s) found", found);
+    }
+
+    // 直接对 codec 地址做寄存器写+读，并在三种速率下各试一次
+    void ProbeWriteAtSpeed(int hz) {
+        i2c_device_config_t cfg = {};
+        cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        cfg.device_address = AUDIO_CODEC_ES8311_ADDR;
+        cfg.scl_speed_hz = hz;
+        i2c_master_dev_handle_t dev = nullptr;
+        esp_err_t e = i2c_master_bus_add_device(codec_i2c_bus_, &cfg, &dev);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "add dev @%dHz failed: %s", hz, esp_err_to_name(e));
+            return;
+        }
+        uint8_t w[2] = {0x00, 0x00};
+        e = i2c_master_transmit(dev, w, 2, 200);
+        ESP_LOGI(TAG, "write reg0x00 @%dHz -> %s", hz, esp_err_to_name(e));
+        uint8_t r = 0x01;
+        uint8_t v = 0;
+        esp_err_t e2 = i2c_master_transmit_receive(dev, &r, 1, &v, 1, 200);
+        ESP_LOGI(TAG, "read reg0x01 @%dHz -> %s val=0x%02X", hz, esp_err_to_name(e2), v);
+        i2c_master_bus_rm_device(dev);
+    }
+
+    void ProbeWriteTest() {
+        ProbeWriteAtSpeed(100000);
+        ProbeWriteAtSpeed(50000);
+        ProbeWriteAtSpeed(20000);
     }
 
     void InitializeButtons() {
@@ -67,6 +93,7 @@ public:
         boot_button_(BOOT_BUTTON_GPIO) {
         InitializeAudioI2c();
         ScanI2cBus();
+        ProbeWriteTest();
         InitializeButtons();
         InitializeTools();
     }
