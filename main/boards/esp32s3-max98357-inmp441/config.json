@@ -1,0 +1,10 @@
+{
+    "type": "esp32s3-max98357-inmp441",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "esp32s3-max98357-inmp441",
+            "sdkconfig_append": []
+        }
+    ]
+}
