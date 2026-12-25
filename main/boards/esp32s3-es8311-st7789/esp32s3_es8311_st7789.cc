@@ -109,6 +109,7 @@ private:
     const audio_codec_if_t *codec_if_ = nullptr;
     esp_codec_dev_handle_t dev_ = nullptr;
     BoardI2cCtrl ctrl_ = {};
+    i2s_std_config_t std_cfg_ = {};
 
     void CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din);
     void EnableChannels();
@@ -271,8 +272,8 @@ void Es8311BoardCodec::CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gp
     std_cfg.gpio_cfg.invert_flags.bclk_inv = false;
     std_cfg.gpio_cfg.invert_flags.ws_inv = false;
 
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_handle_, &std_cfg));
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx_handle_, &std_cfg));
+    std_cfg_ = std_cfg;
+
     
     
     ESP_LOGI(TAG, "Duplex channels created");
@@ -280,6 +281,8 @@ void Es8311BoardCodec::CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gp
 
 void Es8311BoardCodec::EnableChannels()
 {
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_handle_, &std_cfg_));
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx_handle_, &std_cfg_));
     ESP_ERROR_CHECK(i2s_channel_enable(tx_handle_));
     ESP_ERROR_CHECK(i2s_channel_enable(rx_handle_));
     ESP_LOGI(TAG, "Duplex channels enabled");
