@@ -19,26 +19,36 @@ private:
     i2c_master_bus_handle_t codec_i2c_bus_ = nullptr;
 
     void ProbeCodecBus() {
-        for (int i = 0; i < 2; i++) {
-            int khz = (i == 0) ? 100 : 20;
-            i2c_device_config_t dev_cfg = {};
-            dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-            dev_cfg.device_address = AUDIO_CODEC_ES8311_ADDR >> 1;
-            dev_cfg.scl_speed_hz = khz * 1000;
-            i2c_master_dev_handle_t dev = nullptr;
-            esp_err_t e1 = i2c_master_bus_add_device(codec_i2c_bus_, &dev_cfg, &dev);
-            if (e1 != ESP_OK || dev == nullptr) {
-                ESP_LOGI(TAG, "[%dk] adddev=%s", khz, esp_err_to_name(e1));
-                continue;
-            }
-            uint8_t w[2] = {0x00, 0x80};
-            esp_err_t e2 = i2c_master_transmit(dev, w, 2, 100);
-            uint8_t reg = 0x00, val = 0xFF;
-            esp_err_t e3 = i2c_master_transmit_receive(dev, &reg, 1, &val, 1, 100);
-            ESP_LOGI(TAG, "[%dk] adddev=OK write=%s read=%s val=0x%02X",
-                     khz, esp_err_to_name(e2), esp_err_to_name(e3), val);
-            i2c_master_bus_rm_device(dev);
+        i2c_device_config_t dev_cfg = {};
+        dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        dev_cfg.device_address = AUDIO_CODEC_ES8311_ADDR >> 1;
+        dev_cfg.scl_speed_hz = 100000;
+        i2c_master_dev_handle_t dev = nullptr;
+        esp_err_t e = i2c_master_bus_add_device(codec_i2c_bus_, &dev_cfg, &dev);
+        if (e != ESP_OK || dev == nullptr) {
+            ESP_LOGI(TAG, "probe adddev failed: %s", esp_err_to_name(e));
+            return;
         }
+        uint8_t reg, val, w[2];
+        reg = 0x00; val = 0xFF;
+        e = i2c_master_transmit_receive(dev, &reg, 1, &val, 1, 100);
+        ESP_LOGI(TAG, "A read0=%s val=0x%02X", esp_err_to_name(e), val);
+        w[0] = 0x00; w[1] = 0x1F;
+        e = i2c_master_transmit(dev, w, 2, 100);
+        ESP_LOGI(TAG, "B write 0x1F=%s", esp_err_to_name(e));
+        reg = 0x00; val = 0xFF;
+        e = i2c_master_transmit_receive(dev, &reg, 1, &val, 1, 100);
+        ESP_LOGI(TAG, "C readback=%s val=0x%02X", esp_err_to_name(e), val);
+        w[0] = 0x00; w[1] = 0x80;
+        e = i2c_master_transmit(dev, w, 2, 100);
+        ESP_LOGI(TAG, "D write 0x80=%s", esp_err_to_name(e));
+        reg = 0x00; val = 0xFF;
+        e = i2c_master_transmit_receive(dev, &reg, 1, &val, 1, 100);
+        ESP_LOGI(TAG, "E readback=%s val=0x%02X", esp_err_to_name(e), val);
+        w[0] = 0x00; w[1] = 0x1F;
+        e = i2c_master_transmit(dev, w, 2, 100);
+        ESP_LOGI(TAG, "F restore 0x1F=%s", esp_err_to_name(e));
+        i2c_master_bus_rm_device(dev);
     }
 
     void InitializeAudioI2c() {
@@ -50,8 +60,6 @@ private:
         bus_cfg.glitch_ignore_cnt = 7;
         bus_cfg.flags.enable_internal_pullup = true;
         ESP_ERROR_CHECK(i2c_new_master_bus(&bus_cfg, &codec_i2c_bus_));
-        esp_err_t probe = i2c_master_probe(codec_i2c_bus_, AUDIO_CODEC_ES8311_ADDR >> 1, 200);
-        ESP_LOGI(TAG, "probe 7bit 0x%02X -> %s", AUDIO_CODEC_ES8311_ADDR >> 1, esp_err_to_name(probe));
         ProbeCodecBus();
     }
 
