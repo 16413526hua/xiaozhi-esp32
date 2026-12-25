@@ -111,6 +111,7 @@ private:
     BoardI2cCtrl ctrl_ = {};
 
     void CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din);
+    void EnableChannels();
     void UpdateDeviceState();
 
 public:
@@ -180,6 +181,40 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
         ESP_LOGE(TAG, "es8311_codec_new failed");
     } else {
         ESP_LOGI(TAG, "Es8311BoardCodec ready (custom i2c ctrl)");
+        esp_codec_dev_sample_info_t fs0 = {};
+        fs0.bits_per_sample = 16;
+        fs0.channel = 1;
+        fs0.channel_mask = 0;
+        fs0.sample_rate = (uint32_t)input_sample_rate_;
+        fs0.mclk_multiple = 0;
+        if (codec_if_->set_fs != nullptr) {
+            int r0 = codec_if_->set_fs(codec_if_, &fs0);
+            ESP_LOGI(TAG, "set_fs before i2s -> %d", r0);
+        }
+        if (codec_if_->enable != nullptr) {
+            int r1 = codec_if_->enable(codec_if_, true);
+            ESP_LOGI(TAG, "enable before i2s -> %d", r1);
+        }
+        EnableChannels();
+        uint8_t probe = 0xFA;
+        ESP_LOGI(TAG, "post-i2s write 0x0D -> %d", ctrl_.base.write_reg(&ctrl_.base, 0x0D, 1, &probe, 1));
+        esp_codec_dev_cfg_t dev_cfg = {};
+        dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN_OUT;
+        dev_cfg.codec_if = codec_if_;
+        dev_cfg.data_if = data_if_;
+        dev_ = esp_codec_dev_new(&dev_cfg);
+        if (dev_ != nullptr) {
+            esp_codec_dev_sample_info_t fs = {};
+            fs.bits_per_sample = 16;
+            fs.channel = 1;
+            fs.channel_mask = 0;
+            fs.sample_rate = (uint32_t)input_sample_rate_;
+            fs.mclk_multiple = 0;
+            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_open(dev_, &fs));
+            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_in_gain(dev_, input_gain_));
+            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, output_volume_));
+            ESP_LOGI(TAG, "dev created after i2s enable");
+        }
     }
 }
 
@@ -238,9 +273,16 @@ void Es8311BoardCodec::CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gp
 
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_handle_, &std_cfg));
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx_handle_, &std_cfg));
-    ESP_ERROR_CHECK();
-    ESP_ERROR_CHECK(i2s_channel_enable(rx_handle_));
+    
+    
     ESP_LOGI(TAG, "Duplex channels created");
+}
+
+void Es8311BoardCodec::EnableChannels()
+{
+    ESP_ERROR_CHECK(i2s_channel_enable(tx_handle_));
+    ESP_ERROR_CHECK(i2s_channel_enable(rx_handle_));
+    ESP_LOGI(TAG, "Duplex channels enabled");
 }
 
 void Es8311BoardCodec::UpdateDeviceState()
