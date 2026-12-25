@@ -24,7 +24,7 @@
 #define AUDIO_CODEC_I2C_SCL_PIN GPIO_NUM_9
 
 // —— NS4150B 功放使能（SHDN，高电平工作）——
-#define AUDIO_CODEC_PA_PIN      GPIO_NUM_4
+#define AUDIO_CODEC_PA_PIN      GPIO_NUM_NC
 #define AUDIO_CODEC_ES8311_ADDR 0x30
 
 // —— 板载 ——
