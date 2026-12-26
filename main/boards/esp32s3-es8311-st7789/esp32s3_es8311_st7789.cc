@@ -111,6 +111,8 @@ private:
     esp_codec_dev_handle_t dev_ = nullptr;
     BoardI2cCtrl ctrl_ = {};
     i2s_std_config_t std_cfg_ = {};
+    std::vector<int16_t> tx_buf_;
+    std::vector<int16_t> rx_buf_;
 
     void CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din);
     void EnableChannels();
@@ -174,7 +176,7 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
     cfg.gpio_if = gpio_if_;
     cfg.codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH;
     cfg.pa_pin = pa_pin;
-    cfg.use_mclk = false;
+    cfg.use_mclk = true;  // TEST: 让 ES8311 走外部 MCLK（I2S 已在 GPIO16 输出 6.144MHz）
     cfg.hw_gain.pa_voltage = 5.0;
     cfg.hw_gain.codec_dac_voltage = 3.3;
     cfg.pa_reverted = pa_inverted;
@@ -185,10 +187,10 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
         ESP_LOGI(TAG, "Es8311BoardCodec ready (custom i2c ctrl)");
         esp_codec_dev_sample_info_t fs0 = {};
         fs0.bits_per_sample = 16;
-        fs0.channel = 1;
+        fs0.channel = 2;
         fs0.channel_mask = 0;
         fs0.sample_rate = (uint32_t)input_sample_rate_;
-        fs0.mclk_multiple = 0;
+        fs0.mclk_multiple = 256;
         if (codec_if_->set_fs != nullptr) {
             int r0 = codec_if_->set_fs(codec_if_, &fs0);
             ESP_LOGI(TAG, "set_fs before i2s -> %d", r0);
@@ -198,6 +200,9 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
             ESP_LOGI(TAG, "enable before i2s -> %d", r1);
         }
         EnableChannels();
+        int rf = codec_if_->set_fs(codec_if_, &fs0);
+        int re = codec_if_->enable(codec_if_, true);
+        ESP_LOGI(TAG, "re-set_fs after mclk -> fs=%d en=%d", rf, re);
         uint8_t probe = 0x01;
         ESP_LOGI(TAG, "post-i2s write 0x0D -> %d", ctrl_.base.write_reg(&ctrl_.base, 0x0D, 1, &probe, 1));
         esp_codec_dev_cfg_t dev_cfg = {};
@@ -208,10 +213,10 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
         if (dev_ != nullptr) {
             esp_codec_dev_sample_info_t fs = {};
             fs.bits_per_sample = 16;
-            fs.channel = 1;
+            fs.channel = 2;
             fs.channel_mask = 0;
             fs.sample_rate = (uint32_t)input_sample_rate_;
-            fs.mclk_multiple = 0;
+            fs.mclk_multiple = 256;
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_open(dev_, &fs));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_in_gain(dev_, input_gain_));
             ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, output_volume_));
@@ -223,15 +228,24 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
                 ESP_LOGI(TAG, "dump reg 0x%02X = 0x%02X (e=%d)", r, rv, e);
             }
             ESP_LOGI(TAG, "vol setting = %d", output_volume_);
-            static int16_t tone[256];
+            // 1kHz 方波（立体声交织；24000/1000 = 24 采样一个周期）
+            static int16_t tone[512];
             for (int i = 0; i < 256; i++) {
-                tone[i] = (int16_t)(6000 * sinf(2.0f * 3.14159265f * 1000.0f * i / (float)output_sample_rate_));
+                int16_t v = ((i % 24) < 12) ? 16000 : -16000;
+                tone[2 * i] = v;
+                tone[2 * i + 1] = v;
             }
-            ESP_LOGI(TAG, "sine test start");
-            for (int k = 0; k < 400; k++) {
-                esp_codec_dev_write(dev_, tone, 256 * sizeof(int16_t));
+            static int16_t silence[512] = {};
+            for (int burst = 0; burst < 3; burst++) {
+                ESP_LOGI(TAG, "square 1kHz test start (%d/3)", burst + 1);
+                for (int k = 0; k < 120; k++) {
+                    esp_codec_dev_write(dev_, tone, 512 * sizeof(int16_t));
+                }
+                ESP_LOGI(TAG, "square 1kHz test end (%d/3)", burst + 1);
+                for (int k = 0; k < 40; k++) {
+                    esp_codec_dev_write(dev_, silence, 512 * sizeof(int16_t));
+                }
             }
-            ESP_LOGI(TAG, "sine test end");
             ESP_LOGI(TAG, "dev created after i2s enable");
         }
     }
@@ -324,10 +338,10 @@ void Es8311BoardCodec::UpdateDeviceState()
         }
         esp_codec_dev_sample_info_t fs = {};
         fs.bits_per_sample = 16;
-        fs.channel = 1;
+        fs.channel = 2;
         fs.channel_mask = 0;
         fs.sample_rate = (uint32_t)input_sample_rate_;
-        fs.mclk_multiple = 0;
+        fs.mclk_multiple = 256;
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_open(dev_, &fs));
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_in_gain(dev_, input_gain_));
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_set_out_vol(dev_, output_volume_));
@@ -370,7 +384,11 @@ void Es8311BoardCodec::EnableOutput(bool enable)
 int Es8311BoardCodec::Read(int16_t *dest, int samples)
 {
     if (input_enabled_ && dev_ != nullptr) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_read(dev_, (void *)dest, samples * sizeof(int16_t)));
+        rx_buf_.resize(samples * 2);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_read(dev_, (void *)rx_buf_.data(), samples * 2 * sizeof(int16_t)));
+        for (int i = 0; i < samples; i++) {
+            dest[i] = rx_buf_[2 * i];
+        }
     }
     return samples;
 }
@@ -378,7 +396,12 @@ int Es8311BoardCodec::Read(int16_t *dest, int samples)
 int Es8311BoardCodec::Write(const int16_t *data, int samples)
 {
     if (output_enabled_ && dev_ != nullptr) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_write(dev_, (void *)data, samples * sizeof(int16_t)));
+        tx_buf_.resize(samples * 2);
+        for (int i = 0; i < samples; i++) {
+            tx_buf_[2 * i] = data[i];
+            tx_buf_[2 * i + 1] = data[i];
+        }
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_write(dev_, (void *)tx_buf_.data(), samples * 2 * sizeof(int16_t)));
     }
     return samples;
 }
