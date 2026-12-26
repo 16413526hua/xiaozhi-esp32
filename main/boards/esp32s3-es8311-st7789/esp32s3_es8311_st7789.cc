@@ -1,3 +1,4 @@
+// TEST BUILD rev2: ES8311 use_mclk=true + stereo 16bit frame + 1kHz square self-test
 #include "wifi_board.h"
 #include "audio_codec.h"
 #include "system_reset.h"
