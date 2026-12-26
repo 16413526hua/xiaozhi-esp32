@@ -1,4 +1,4 @@
-// TEST BUILD rev2: ES8311 use_mclk=true + stereo 16bit frame + 1kHz square self-test
+// TEST BUILD rev3: ES8311 use_mclk + stereo + 1kHz square + mic level probe
 #include "wifi_board.h"
 #include "audio_codec.h"
 #include "system_reset.h"
@@ -114,6 +114,8 @@ private:
     i2s_std_config_t std_cfg_ = {};
     std::vector<int16_t> tx_buf_;
     std::vector<int16_t> rx_buf_;
+    void LogMicLevel();
+    static void MicProbeTask(void *arg);
 
     void CreateDuplexChannels(gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din);
     void EnableChannels();
@@ -131,6 +133,46 @@ public:
     int Read(int16_t *dest, int samples) override;
     int Write(const int16_t *data, int samples) override;
 };
+
+void Es8311BoardCodec::LogMicLevel()
+{
+    std::lock_guard<std::mutex> lock(data_if_mutex_);
+    if (dev_ == nullptr) {
+        ESP_LOGI(TAG, "mic probe: codec closed, skip");
+        return;
+    }
+    rx_buf_.resize(2048);
+    double sumsq = 0;
+    int peak = 0;
+    int cnt = 0;
+    for (int k = 0; k < 6; k++) {
+        int e = esp_codec_dev_read(dev_, (void *)rx_buf_.data(), 2048 * sizeof(int16_t));
+        if (e != 0) {
+            ESP_LOGE(TAG, "mic probe read err %d", e);
+            return;
+        }
+        for (int i = 0; i < 1024; i++) {
+            int v = rx_buf_[2 * i];
+            sumsq += (double)v * (double)v;
+            int a = v < 0 ? -v : v;
+            if (a > peak) {
+                peak = a;
+            }
+            cnt++;
+        }
+    }
+    double rms = cnt > 0 ? sqrt(sumsq / cnt) : 0.0;
+    ESP_LOGI(TAG, "mic probe: samples=%d rms=%.1f peak=%d", cnt, rms, peak);
+}
+
+void Es8311BoardCodec::MicProbeTask(void *arg)
+{
+    Es8311BoardCodec *self = (Es8311BoardCodec *)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(2500));
+        self->LogMicLevel();
+    }
+}
 
 Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, int output_rate,
     gpio_num_t mclk, gpio_num_t bclk, gpio_num_t ws, gpio_num_t dout, gpio_num_t din,
@@ -248,6 +290,12 @@ Es8311BoardCodec::Es8311BoardCodec(i2c_master_bus_handle_t bus, int input_rate, 
                 }
             }
             ESP_LOGI(TAG, "dev created after i2s enable");
+            static bool probe_started = false;
+            if (!probe_started) {
+                probe_started = true;
+                xTaskCreate(MicProbeTask, "MicProbe", 4096, this, 5, nullptr);
+                ESP_LOGI(TAG, "mic probe task started");
+            }
         }
     }
 }
